@@ -1,5 +1,5 @@
 name: Kamera-Durchsage
-version: "2026.12.5"
+version: "2026.12.6"
 slug: kamera_durchsage
 description: Spielt Gong und gesprochene Texte über den Lautsprecher einer EZVIZ-Kamera ab, lokal und ohne Cloud
 url: https://github.com/wuschel1337/kamera-durchsage
@@ -9,6 +9,8 @@ arch:
 init: false
 host_network: true
 homeassistant_api: true
+map:
+  - media:rw
 services:
   - mqtt:need
 options:

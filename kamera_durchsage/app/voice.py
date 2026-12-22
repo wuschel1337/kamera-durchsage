@@ -76,14 +76,26 @@ def scale(data: bytes, percent: int) -> bytes:
     return encode(data, f"volume={(percent / 100) ** 2:.4f}")
 
 
-def clip(text: str, engine: str = "", language: str = "", voice: str = "") -> bytes:
+def to_mp3(data: bytes) -> bytes:
+    """Clip zum Anhören am Handy oder PC, klingt wie an der Kamera."""
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+         "-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "pipe:1"],
+        input=data, capture_output=True, timeout=60, check=False,
+    )
+    if result.returncode or not result.stdout:
+        raise RuntimeError("Vorschau umwandeln: " + result.stderr.decode("utf-8", "replace")[-200:])
+    return result.stdout
+
+
+def clip(text: str, engine: str = "", language: str = "", voice: str = "", style: str = "") -> bytes:
     """Fertiger Clip. Einmal erzeugte Texte liegen im Zwischenspeicher und starten sofort."""
-    key = hashlib.sha256(json.dumps([1, text, engine, language, voice]).encode()).hexdigest()[:32]
+    key = hashlib.sha256(json.dumps([1, text, engine, language, voice] + ([style] if style else [])).encode()).hexdigest()[:32]
     file = CACHE / f"{key}.aac"
     if file.exists():
         file.touch()
         return file.read_bytes()
-    data = to_clip(fetch_speech(text, engine, language, voice))
+    data = to_clip(fetch_speech(f"{style} {text}" if style else text, engine, language, voice))
     CACHE.mkdir(parents=True, exist_ok=True)
     part = file.with_suffix(".part")
     part.write_bytes(data)

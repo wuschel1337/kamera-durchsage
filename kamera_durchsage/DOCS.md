@@ -31,6 +31,16 @@ data:
   payload: '{"text": "Bitte einen Moment Geduld.", "voice": "KatjaNeural", "language": "de-DE", "gong": true}'
 ```
 
+Weitere Angaben für MQTT, alle freiwillig:
+
+| Feld | Wirkung |
+|---|---|
+| `engine` | andere Sprachausgabe, zum Beispiel `tts.google_ai_tts` |
+| `style` | Tonfall in Worten, zum Beispiel „Sprich fröhlich:“. Klappt nur mit Stimmen, die Anweisungen verstehen. Andere lesen sie mit vor. |
+| `intro` | `gong` oder `weihnachten` (Glöckchen) vor dem Text |
+| `fallback` | Ersatzstimme mit `engine`, `voice` und `language`, falls die erste nicht antwortet |
+| `preview` | Name einer Vorschau. Statt zu sprechen, liegt die Durchsage danach als MP3 unter `/media/kamera_durchsage/`. |
+
 Ein Text darf 300 Zeichen lang sein. Beim ersten Mal dauert es ein paar Sekunden, danach liegt der Ton im Zwischenspeicher.
 
 ## Lautstärke

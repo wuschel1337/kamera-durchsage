@@ -201,3 +201,29 @@ def test_selftest_is_silent_and_separate(log, monkeypatch):
     b = main.Announcer(OPTIONS, CLIP, lambda s, d: None, lambda: 0.0, lambda s, d: tests.append((s, d)))
     b.run({"job": "selbsttest"})
     assert tests[2][1]["fehler"].startswith("Sprachausgabe") and b.blocked_until == 0
+
+
+def test_style_intro_fallback_and_preview(log, monkeypatch, tmp_path):
+    asked, results = [], []
+
+    def speech(text, engine, language, voice):
+        asked.append((text, engine, voice))
+        if engine == "tts.kaputt":
+            raise RuntimeError("weg")
+        return CLIP
+
+    monkeypatch.setattr(voice, "fetch_speech", speech)
+    monkeypatch.setattr(voice, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(main, "PREVIEW_DIR", tmp_path / "media")
+    monkeypatch.setattr(speaker, "play", lambda *a: pytest.fail("Kamera angesprochen"))
+    a = main.Announcer(OPTIONS, CLIP, lambda s, d: log.append(s), lambda: 0.0, report_preview=results.append)
+    a.run(main.parse(json.dumps({"text": "Hallo", "style": "Sprich tief:", "engine": "tts.kaputt", "voice": "x",
+                                 "intro": "weihnachten", "preview": "probe_1",
+                                 "fallback": {"engine": "tts.gut", "voice": "B"}})))
+    assert asked == [("Sprich tief: Hallo", "tts.kaputt", "x"), ("Hallo", "tts.gut", "B")]
+    file = tmp_path / "media" / "probe_1.mp3"
+    assert results == [{"name": "probe_1", "datei": str(file)}] and file.stat().st_size > 20000
+    assert log == []
+    assert "preview" not in main.parse('{"text": "x", "preview": "../boese"}')
+    bells = (APP / "weihnachten.aac").read_bytes()
+    assert b"".join(speaker.iter_hcnetsdk_talk_aac_frames(io.BytesIO(bells + CLIP))) == bells + CLIP

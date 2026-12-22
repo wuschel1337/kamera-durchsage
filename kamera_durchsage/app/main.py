@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import queue
+import re
 import signal
 import threading
 import time
@@ -31,6 +32,9 @@ VOLUME = f"{BASE}/volume"
 VOLUME_SET = f"{BASE}/volume/set"
 VOLUME_FILE = Path("/data/volume")
 VOLUME_MIN, VOLUME_MAX = 10, 100
+PREVIEW = f"{BASE}/preview"
+PREVIEW_DIR = Path("/media/kamera_durchsage")
+INTROS = {"gong": "gong.aac", "weihnachten": "weihnachten.aac"}
 PAUSE_AFTER_ERROR = 60  # Sekunden, damit falsche Zugangsdaten die Kamera nicht sperren
 
 DEVICE = {
@@ -130,9 +134,16 @@ def parse(payload: str) -> dict | None:
         return None
     job = {"job": "text", "text": " ".join(data["text"].split())[:voice.MAX_TEXT],
            "gong": data.get("gong") is True}
-    for name in ("voice", "language", "engine"):
+    for name in ("voice", "language", "engine", "style"):
         if isinstance(data.get(name), str):
-            job[name] = data[name].strip()
+            job[name] = data[name].strip()[:voice.MAX_TEXT]
+    if data.get("intro") in INTROS:
+        job["intro"] = data["intro"]
+    if isinstance(data.get("fallback"), dict):  # Stimme, falls die erste nicht antwortet
+        job["fallback"] = {k: v.strip() for k, v in data["fallback"].items()
+                           if k in ("voice", "language", "engine") and isinstance(v, str)}
+    if isinstance(data.get("preview"), str) and re.fullmatch(r"[a-z0-9_-]{1,40}", data["preview"]):
+        job["preview"] = data["preview"]
     return job
 
 
@@ -156,7 +167,8 @@ class Announcer:
 
     def __init__(self, options: dict, clip: bytes, report: Callable[[str, dict], None],
                  clock: Callable[[], float] = time.monotonic,
-                 report_test: Callable[[str, dict], None] = lambda state, details: None) -> None:
+                 report_test: Callable[[str, dict], None] = lambda state, details: None,
+                 report_preview: Callable[[dict], None] = lambda result: None) -> None:
         self.host = (options.get("host") or "").strip()
         self.serial = (options.get("serial") or "").strip().upper()
         self.code = (options.get("code") or "").strip()
@@ -166,6 +178,7 @@ class Announcer:
                        for name in ("engine", "language", "voice")}
         self.report = report
         self.report_test = report_test
+        self.report_preview = report_preview
         self.clock = clock
         self.blocked_until = 0.0
         self.volume = VOLUME_MAX
@@ -184,6 +197,9 @@ class Announcer:
     def run(self, job: dict) -> None:
         if job["job"] == "selbsttest":
             self.selftest()
+            return
+        if "preview" in job:
+            self.preview(job)
             return
         if self.missing:
             self.report_idle()
@@ -246,16 +262,47 @@ class Announcer:
         LOG.info("Selbsttest ok")
         self.report_test("ok", details)
 
+    def build(self, job: dict) -> bytes:
+        """Vorspann und gesprochener Text als ein Clip."""
+        speech = {k: job.get(k) or v for k, v in self.speech.items()}
+        if job.get("style"):
+            speech["style"] = job["style"]
+        try:
+            clip = voice.clip(job["text"], **speech)
+        except Exception as error:
+            if not job.get("fallback"):
+                raise
+            LOG.warning("Ersatzstimme, die erste antwortet nicht: %s", error)
+            clip = voice.clip(job["text"], **{k: job["fallback"].get(k, "") for k in self.speech})
+        intro = job.get("intro") or ("gong" if job["gong"] else "")
+        if intro == "gong":
+            return self.clip + clip
+        return (Path(__file__).parent / INTROS[intro]).read_bytes() + clip if intro else clip
+
+    def preview(self, job: dict) -> None:
+        """Nur eine Datei zum Anhören schreiben, die Kamera bleibt still."""
+        file = PREVIEW_DIR / f"{job['preview']}.mp3"
+        try:
+            data = voice.to_mp3(self.build(job))
+            PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        except Exception as error:
+            LOG.error("Vorschau fehlgeschlagen: %s", error)
+            self.report_preview({"name": job["preview"], "fehler": f"{type(error).__name__}: {error}"[:250]})
+            return
+        LOG.info("Vorschau geschrieben: %s", file)
+        self.report_preview({"name": job["preview"], "datei": str(file)})
+
     def say(self, job: dict) -> None:
         self.report("Bereitet vor", {"text": job["text"]})
         try:
-            clip = voice.clip(job["text"], **{k: job.get(k) or v for k, v in self.speech.items()})
+            clip = self.build(job)
         except Exception as error:  # die Kamera war noch nicht beteiligt, also keine Pause
             text = self.hide_code(f"{type(error).__name__}: {error}")
             LOG.error("Text nicht gesprochen: %s", text)
             self.report("Fehler", {"fehler": text, "text": job["text"]})
             return
-        self.announce(self.clip + clip if job["gong"] else clip, {"text": job["text"]})
+        self.announce(clip, {"text": job["text"]})
 
     def announce(self, clip: bytes, info: dict | None = None) -> None:
         info = info or {}
@@ -307,7 +354,10 @@ def main() -> None:
         client.publish(TEST_DETAILS, json.dumps(details, ensure_ascii=False), qos=1, retain=True)
         client.publish(TEST, state, qos=1, retain=True)
 
-    announcer = Announcer(options, clip, report, report_test=report_test)
+    def report_preview(result: dict) -> None:
+        client.publish(PREVIEW, json.dumps(result, ensure_ascii=False), qos=1)
+
+    announcer = Announcer(options, clip, report, report_test=report_test, report_preview=report_preview)
     announcer.volume = load_volume(VOLUME_FILE)
 
     def on_connect(_client, _userdata, _flags, reason, _properties) -> None:

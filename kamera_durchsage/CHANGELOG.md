@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.6
+
+- Tonfall vorgeben (`style`), für Stimmen, die das können, zum Beispiel Google
+- Vorspann `weihnachten` mit Glöckchen als Alternative zum Gong
+- Ersatzstimme, falls die erste nicht antwortet (`fallback`)
+- Vorschau: schreibt die fertige Durchsage als MP3 in den Medienordner, ohne dass die Kamera etwas abspielt
+
 ## 2026.12.5
 
 - Neuer lautloser Selbsttest: prüft Sprachausgabe und Sprechkanal der Kamera, ohne dass etwas zu hören ist. Knopf „Selbsttest starten“, Ergebnis im Sensor „Selbsttest“.
