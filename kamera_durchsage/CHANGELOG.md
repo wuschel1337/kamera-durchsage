@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.2
+
+- Neuer Knopf „Diagnose“: liest die Ton-Einstellungen der Kamera und probiert mehrere Arten, den Sprechkanal zu öffnen. Das Ergebnis steht im Protokoll.
+
 ## 2026.12.1
 
 Erste Version zum Testen.

@@ -45,6 +45,16 @@ def discovery() -> dict[str, dict]:
             "command_topic": COMMAND,
             "payload_press": "gong",
         },
+        f"homeassistant/button/{BASE}/diagnose/config": {
+            **common,
+            "name": "Diagnose",
+            "unique_id": f"{BASE}_diagnose",
+            "default_entity_id": f"button.{BASE}_diagnose",
+            "icon": "mdi:stethoscope",
+            "entity_category": "diagnostic",
+            "command_topic": COMMAND,
+            "payload_press": "diagnose",
+        },
         f"homeassistant/sensor/{BASE}/status/config": {
             **common,
             "name": "Status",
@@ -82,7 +92,7 @@ class Announcer:
         else:
             self.report("Bereit", {})
 
-    def announce(self) -> None:
+    def run(self, job: str) -> None:
         if self.missing:
             self.report_idle()
             return
@@ -91,13 +101,37 @@ class Announcer:
             LOG.warning("Nach dem Fehler noch %d s Pause", wait)
             self.report("Pause nach Fehler", {"sekunden": int(wait) + 1})
             return
+        if job == "diagnose":
+            self.diagnose()
+        else:
+            self.announce()
+
+    def hide_code(self, text: str) -> str:
+        return text.replace(self.code, "***")
+
+    def diagnose(self) -> None:
+        self.report("Diagnose läuft", {})
+        try:
+            found = speaker.diagnose(self.host, self.serial, self.code, self.clip, self.port,
+                                     lambda text: LOG.info("Diagnose: %s", self.hide_code(text)))
+        except Exception as error:
+            text = self.hide_code(f"{type(error).__name__}: {error}")
+            LOG.error("Diagnose abgebrochen: %s", text)
+            self.report("Fehler", {"fehler": text})
+            return
+        finally:
+            self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
+        LOG.info("Diagnose fertig, funktioniert: %s", found or "keine Variante")
+        self.report("Diagnose fertig", {"funktioniert": found or "keine Variante"})
+
+    def announce(self) -> None:
         self.report("Spielt ab", {})
         started = time.monotonic()
         try:
             volume = speaker.play(self.host, self.serial, self.code, self.clip, self.port)
         except Exception as error:
             self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
-            text = f"{type(error).__name__}: {error}".replace(self.code, "***")
+            text = self.hide_code(f"{type(error).__name__}: {error}")
             LOG.error("Abspielen fehlgeschlagen: %s", text)
             self.report("Fehler", {"fehler": text})
             return
@@ -144,13 +178,14 @@ def main() -> None:
         LOG.info("Mit MQTT verbunden")
 
     def on_message(_client, _userdata, message) -> None:
-        if message.retain or message.payload != b"gong":
+        job = message.payload.decode("utf-8", "replace")
+        if message.retain or job not in ("gong", "diagnose"):
             return  # gespeicherte Befehle nie nachholen, z. B. nach einem Neustart
         if busy.is_set():
             LOG.info("Es läuft schon eine Durchsage, Druck ignoriert")
             return
         busy.set()
-        jobs.put("gong")
+        jobs.put(job)
 
     def stop(*_args) -> None:
         raise SystemExit(0)
@@ -170,9 +205,9 @@ def main() -> None:
         LOG.warning("Noch nicht eingerichtet, es fehlt: %s", ", ".join(announcer.missing))
     try:
         while True:
-            jobs.get()
+            job = jobs.get()
             try:
-                announcer.announce()
+                announcer.run(job)
             finally:
                 busy.clear()
     finally:

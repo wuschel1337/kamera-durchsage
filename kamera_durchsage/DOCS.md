@@ -8,7 +8,7 @@ Spielt einen Gong über den Lautsprecher einer EZVIZ-Kamera ab. Alles läuft im 
 2. Seriennummer (SN) und Prüfcode vom Aufkleber der Kamera eintragen. Wurde das Kamera-Passwort geändert, gilt das neue.
 3. Speichern und das Add-on neu starten.
 
-In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit dem Knopf *Gong* und dem Sensor *Status*.
+In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong* und *Diagnose* und dem Sensor *Status*.
 
 ## Status
 
@@ -23,6 +23,7 @@ In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit dem Kno
 
 ## Wenn etwas nicht klappt
 
+- **„start refused“:** Die Anmeldung hat geklappt, aber die Kamera öffnet den Sprechkanal nicht. Den Knopf *Diagnose* drücken und ins Protokoll schauen. Die Diagnose ändert nichts an der Kamera, dabei kann der Gong zu hören sein.
 - **„Abgespielt“, aber nichts zu hören:** Lautstärke des Kamera-Lautsprechers in der EZVIZ-App hochstellen.
 - **Anmeldung abgelehnt:** Seriennummer und Prüfcode prüfen. Nicht mehrmals hintereinander probieren, sonst sperrt sich die Kamera kurz.
 - **Keine Verbindung:** Die Kamera muss auf Port 8000 erreichbar sein.
