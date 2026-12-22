@@ -31,6 +31,11 @@ class VariantSession(HcNetSdkTalkSession):
         return HcNetSdkTalkSession._command(client, session, request, local_ip, deadline, operation)
 
 
+def seconds(clip: bytes) -> float:
+    """Länge eines Clips."""
+    return len(list(iter_hcnetsdk_talk_aac_frames(io.BytesIO(clip)))) * FRAME_SECONDS
+
+
 def connect(host: str, serial: str, code: str, port: int) -> HcNetSdkPurePythonClient:
     return HcNetSdkPurePythonClient(
         HcNetSdkLanEndpoint(serial=serial, host=host, command_port=port), code

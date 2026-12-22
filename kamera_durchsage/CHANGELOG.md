@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.7
+
+- Die Vorschau meldet die Länge der Durchsage. Daran sieht man, ob eine Stimme den Tonfall (`style`) versehentlich mit vorliest.
+
 ## 2026.12.6
 
 - Tonfall vorgeben (`style`), für Stimmen, die das können, zum Beispiel Google

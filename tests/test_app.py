@@ -222,7 +222,7 @@ def test_style_intro_fallback_and_preview(log, monkeypatch, tmp_path):
                                  "fallback": {"engine": "tts.gut", "voice": "B"}})))
     assert asked == [("Sprich tief: Hallo", "tts.kaputt", "x"), ("Hallo", "tts.gut", "B")]
     file = tmp_path / "media" / "probe_1.mp3"
-    assert results == [{"name": "probe_1", "datei": str(file)}] and file.stat().st_size > 20000
+    assert results == [{"name": "probe_1", "datei": str(file), "sekunden": round(speaker.seconds((APP / "weihnachten.aac").read_bytes()) + speaker.seconds(voice.to_clip(CLIP)), 1)}] and file.stat().st_size > 20000
     assert log == []
     assert "preview" not in main.parse('{"text": "x", "preview": "../boese"}')
     bells = (APP / "weihnachten.aac").read_bytes()

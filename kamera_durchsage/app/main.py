@@ -283,7 +283,9 @@ class Announcer:
         """Nur eine Datei zum Anhören schreiben, die Kamera bleibt still."""
         file = PREVIEW_DIR / f"{job['preview']}.mp3"
         try:
-            data = voice.to_mp3(self.build(job))
+            clip = self.build(job)
+            seconds = round(speaker.seconds(clip), 1)
+            data = voice.to_mp3(clip)
             PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
             file.write_bytes(data)
         except Exception as error:
@@ -291,7 +293,7 @@ class Announcer:
             self.report_preview({"name": job["preview"], "fehler": f"{type(error).__name__}: {error}"[:250]})
             return
         LOG.info("Vorschau geschrieben: %s", file)
-        self.report_preview({"name": job["preview"], "datei": str(file)})
+        self.report_preview({"name": job["preview"], "datei": str(file), "sekunden": seconds})
 
     def say(self, job: dict) -> None:
         self.report("Bereitet vor", {"text": job["text"]})
