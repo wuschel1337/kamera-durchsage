@@ -8,7 +8,7 @@ Spielt einen Gong oder einen gesprochenen Text über den Lautsprecher einer EZVI
 2. Seriennummer (SN) und Prüfcode vom Aufkleber der Kamera eintragen. Wurde das Kamera-Passwort geändert, gilt das neue.
 3. Speichern und das Add-on neu starten.
 
-In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong* und *Diagnose*, der Entität *Durchsage* und dem Sensor *Status*.
+In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong* und *Diagnose*, der Entität *Durchsage*, dem Regler *Lautstärke* und dem Sensor *Status*.
 
 ## Text sprechen
 
@@ -32,6 +32,10 @@ data:
 ```
 
 Ein Text darf 300 Zeichen lang sein. Beim ersten Mal dauert es ein paar Sekunden, danach liegt der Ton im Zwischenspeicher.
+
+## Lautstärke
+
+Der Regler *Lautstärke* gilt für Gong und Texte und bleibt nach einem Neustart erhalten. Er macht den Ton leiser, bevor er zur Kamera geht. 100 % ist die Lautstärke, die in der EZVIZ-App für den Kamera-Lautsprecher eingestellt ist.
 
 ## Status
 

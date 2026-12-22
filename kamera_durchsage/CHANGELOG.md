@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.4
+
+- Neuer Regler „Lautstärke“ für Gong und Texte. Die Einstellung der Kamera bleibt unverändert.
+
 ## 2026.12.3
 
 - Spricht beliebige Texte über die Sprachausgabe von Home Assistant, auf Wunsch mit Gong davor

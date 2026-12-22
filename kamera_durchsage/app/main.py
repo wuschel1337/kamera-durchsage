@@ -24,6 +24,10 @@ AVAILABLE = f"{BASE}/available"
 COMMAND = f"{BASE}/command"
 STATUS = f"{BASE}/status"
 DETAILS = f"{BASE}/details"
+VOLUME = f"{BASE}/volume"
+VOLUME_SET = f"{BASE}/volume/set"
+VOLUME_FILE = Path("/data/volume")
+VOLUME_MIN, VOLUME_MAX = 10, 100
 PAUSE_AFTER_ERROR = 60  # Sekunden, damit falsche Zugangsdaten die Kamera nicht sperren
 
 DEVICE = {
@@ -54,6 +58,20 @@ def discovery() -> dict[str, dict]:
             "icon": "mdi:bullhorn",
             "command_topic": COMMAND,
             "command_template": '{"text": {{ value | to_json }}}',
+        },
+        f"homeassistant/number/{BASE}/volume/config": {
+            **common,
+            "name": "Lautstärke",
+            "unique_id": f"{BASE}_volume",
+            "default_entity_id": f"number.{BASE}_lautstaerke",
+            "icon": "mdi:volume-high",
+            "command_topic": VOLUME_SET,
+            "state_topic": VOLUME,
+            "min": VOLUME_MIN,
+            "max": VOLUME_MAX,
+            "step": 5,
+            "mode": "slider",
+            "unit_of_measurement": "%",
         },
         f"homeassistant/button/{BASE}/diagnose/config": {
             **common,
@@ -95,6 +113,21 @@ def parse(payload: str) -> dict | None:
     return job
 
 
+def parse_volume(payload: str) -> int | None:
+    try:
+        value = round(float(payload))
+    except (ValueError, OverflowError):
+        return None
+    return value if VOLUME_MIN <= value <= VOLUME_MAX else None
+
+
+def load_volume(file: Path) -> int:
+    try:
+        return parse_volume(file.read_text(encoding="utf-8")) or VOLUME_MAX
+    except OSError:
+        return VOLUME_MAX
+
+
 class Announcer:
     """Spielt ab und meldet das Ergebnis. Läuft immer nur einmal gleichzeitig."""
 
@@ -110,6 +143,7 @@ class Announcer:
         self.report = report
         self.clock = clock
         self.blocked_until = 0.0
+        self.volume = VOLUME_MAX
 
     @property
     def missing(self) -> list[str]:
@@ -172,6 +206,10 @@ class Announcer:
         self.report("Spielt ab", info)
         started = time.monotonic()
         try:
+            clip = voice.scale(clip, self.volume)
+        except Exception as error:  # dann lieber in voller Lautstärke als gar nicht
+            LOG.warning("Lautstärke nicht angepasst: %s", error)
+        try:
             volume = speaker.play(self.host, self.serial, self.code, clip, self.port)
         except Exception as error:
             self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
@@ -180,8 +218,9 @@ class Announcer:
             self.report("Fehler", {"fehler": text, **info})
             return
         seconds = round(time.monotonic() - started, 1)
-        LOG.info("Abgespielt in %s s, Lautstärke der Kamera: %s", seconds, volume)
-        self.report("Abgespielt", {"dauer_s": seconds, "lautstaerke": volume, **info})
+        LOG.info("Abgespielt in %s s, Lautstärke %s %%, Kamera %s", seconds, self.volume, volume)
+        self.report("Abgespielt", {"dauer_s": seconds, "lautstaerke": self.volume,
+                                    "lautstaerke_kamera": volume, **info})
 
 
 def mqtt_service() -> dict:
@@ -209,6 +248,7 @@ def main() -> None:
         client.publish(STATUS, state, qos=1, retain=True)
 
     announcer = Announcer(options, clip, report)
+    announcer.volume = load_volume(VOLUME_FILE)
 
     def on_connect(_client, _userdata, _flags, reason, _properties) -> None:
         if reason.is_failure:
@@ -216,12 +256,24 @@ def main() -> None:
             return
         for topic, payload in discovery().items():
             client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=True)
-        client.subscribe(COMMAND, qos=0)
+        client.subscribe([(COMMAND, 0), (VOLUME_SET, 0)])
+        client.publish(VOLUME, announcer.volume, qos=1, retain=True)
         client.publish(AVAILABLE, "online", qos=1, retain=True)
         announcer.report_idle()
         LOG.info("Mit MQTT verbunden")
 
     def on_message(_client, _userdata, message) -> None:
+        if message.topic == VOLUME_SET:
+            value = parse_volume(message.payload.decode("utf-8", "replace"))
+            if value is None or message.retain:
+                return
+            announcer.volume = value
+            try:
+                VOLUME_FILE.write_text(str(value), encoding="utf-8")
+            except OSError as error:
+                LOG.warning("Lautstärke nicht gespeichert: %s", error)
+            client.publish(VOLUME, value, qos=1, retain=True)
+            return
         job = parse(message.payload.decode("utf-8", "replace"))
         if message.retain or job is None:
             return  # gespeicherte Befehle nie nachholen, z. B. nach einem Neustart

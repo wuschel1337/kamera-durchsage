@@ -39,7 +39,7 @@ def test_success(log, monkeypatch):
     announcer(log).run({"job": "gong"})
     assert seen == [("192.0.2.10", "AB1234567", "GEHEIM", CLIP, 8000)]
     assert [s for s, _ in log] == ["Spielt ab", "Abgespielt"]
-    assert log[-1][1]["lautstaerke"] == 80
+    assert log[-1][1]["lautstaerke"] == 100 and log[-1][1]["lautstaerke_kamera"] == 80
 
 
 def test_error_hides_code_and_pauses(log, monkeypatch):
@@ -156,3 +156,27 @@ def test_clip_format_and_cache(monkeypatch, tmp_path):
     frames = list(speaker.iter_hcnetsdk_talk_aac_frames(io.BytesIO(CLIP + first)))
     assert b"".join(frames) == CLIP + first
     assert 2.2 < (len(frames) * 0.064 - 3.4) < 3.0
+
+
+def level(clip):
+    out = subprocess.run(["ffmpeg", "-i", "pipe:0", "-af", "volumedetect", "-f", "null", "-"],
+                         input=clip, capture_output=True, check=True).stderr.decode()
+    return float(out.split("mean_volume:")[1].split()[0])
+
+
+def test_volume(log, monkeypatch, tmp_path):
+    assert [main.parse_volume(v) for v in ("50", "50.0", "5", "101", "x", "nan", "inf")] == [
+        50, 50, None, None, None, None, None]
+    assert main.load_volume(tmp_path / "fehlt") == 100
+    assert voice.scale(CLIP, 100) is CLIP
+    quiet = voice.scale(CLIP, 50)
+    assert 10.5 < level(CLIP) - level(quiet) < 13.5
+    assert b"".join(speaker.iter_hcnetsdk_talk_aac_frames(io.BytesIO(quiet))) == quiet
+    sent = []
+    monkeypatch.setattr(speaker, "play", lambda *a: sent.append(a[3]))
+    a = announcer(log)
+    a.volume = 50
+    a.run({"job": "gong"})
+    monkeypatch.setattr(voice, "scale", lambda *_: (_ for _ in ()).throw(RuntimeError("x")))
+    a.run({"job": "gong"})
+    assert sent == [quiet, CLIP] and log[-1][0] == "Abgespielt"

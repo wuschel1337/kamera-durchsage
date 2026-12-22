@@ -50,11 +50,11 @@ def fetch_speech(text: str, engine: str, language: str, voice: str) -> bytes:
     return request(path.removeprefix("/api"))
 
 
-def to_clip(audio: bytes) -> bytes:
-    """AAC-LC, 16 kHz, mono, 32 kbit/s; auf gleichmäßige, gut hörbare Lautstärke gebracht."""
+def encode(audio: bytes, filters: str) -> bytes:
+    """AAC-LC, 16 kHz, mono, 32 kbit/s, so wie es die Kamera erwartet."""
     result = subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-t", str(MAX_SECONDS),
-         "-af", "highpass=f=150,loudnorm=I=-14:TP=-1.5:LRA=7,adelay=250:all=1,apad=pad_dur=0.2",
+         "-af", filters,
          "-ar", "16000", "-ac", "1", "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "32k",
          "-f", "adts", "pipe:1"],
         input=audio, capture_output=True, timeout=60, check=False,
@@ -62,6 +62,18 @@ def to_clip(audio: bytes) -> bytes:
     if result.returncode or not result.stdout:
         raise RuntimeError("Ton umwandeln: " + result.stderr.decode("utf-8", "replace")[-200:])
     return result.stdout
+
+
+def to_clip(audio: bytes) -> bytes:
+    """Sprache auf gleichmäßige, gut hörbare Lautstärke bringen."""
+    return encode(audio, "highpass=f=150,loudnorm=I=-14:TP=-1.5:LRA=7,adelay=250:all=1,apad=pad_dur=0.2")
+
+
+def scale(data: bytes, percent: int) -> bytes:
+    """Clip leiser machen. Quadratisch, damit 50 % auch etwa halb so laut klingt."""
+    if percent >= 100:
+        return data
+    return encode(data, f"volume={(percent / 100) ** 2:.4f}")
 
 
 def clip(text: str, engine: str = "", language: str = "", voice: str = "") -> bytes:

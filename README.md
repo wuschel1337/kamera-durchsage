@@ -13,6 +13,7 @@ Add-on für Home Assistant: Spielt einen Gong oder einen gesprochenen Text über
 
 - Knopf *Gong* in Home Assistant, auch für Automationen
 - Spricht beliebige Texte mit der Sprachausgabe von Home Assistant
+- Regler für die Lautstärke
 - Sensor *Status* mit Ergebnis oder Fehlergrund
 - Ändert nichts an der Kamera und hört nicht mit
 
