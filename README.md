@@ -5,13 +5,14 @@
 [![CI](https://github.com/wuschel1337/kamera-durchsage/actions/workflows/ci.yml/badge.svg)](https://github.com/wuschel1337/kamera-durchsage/actions/workflows/ci.yml)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-green.svg)](LICENSE)
 
-Add-on für Home Assistant: Ein Knopfdruck spielt einen Gong über den eingebauten Lautsprecher einer EZVIZ-Kamera ab. Lokal im Heimnetz, ohne EZVIZ-Cloud.
+Add-on für Home Assistant: Spielt einen Gong oder einen gesprochenen Text über den eingebauten Lautsprecher einer EZVIZ-Kamera ab. Lokal im Heimnetz, ohne EZVIZ-Cloud.
 
 > Frühe Testversion. Ob ein Kameramodell mitmacht, zeigt erst der Versuch.
 
 ## Funktionen
 
 - Knopf *Gong* in Home Assistant, auch für Automationen
+- Spricht beliebige Texte mit der Sprachausgabe von Home Assistant
 - Sensor *Status* mit Ergebnis oder Fehlergrund
 - Ändert nichts an der Kamera und hört nicht mit
 
@@ -21,6 +22,7 @@ Add-on für Home Assistant: Ein Knopfdruck spielt einen Gong über den eingebaut
 - Mosquitto-Add-on und die MQTT-Integration
 - Eine EZVIZ-Kamera mit Lautsprecher, die im Heimnetz auf Port 8000 erreichbar ist
 - Seriennummer und Prüfcode vom Aufkleber der Kamera
+- Für gesprochene Texte eine Sprachausgabe in Home Assistant, zum Beispiel Home Assistant Cloud oder Piper
 
 ## Installation
 
@@ -38,6 +40,7 @@ Add-on für Home Assistant: Ein Knopfdruck spielt einen Gong über den eingebaut
 | Seriennummer | SN auf dem Aufkleber, 9 Zeichen |
 | Prüfcode | Code auf dem Aufkleber oder das geänderte Kamera-Passwort |
 | Port | leer lassen, Standard ist 8000 |
+| Sprachausgabe, Sprache, Stimme | leer lassen für den Standard |
 
 ## Probleme
 

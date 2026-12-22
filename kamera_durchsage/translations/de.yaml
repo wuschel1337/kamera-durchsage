@@ -11,3 +11,12 @@ configuration:
   port:
     name: Port
     description: Leer lassen, Standard ist 8000.
+  tts_engine:
+    name: Sprachausgabe
+    description: Entität wie tts.home_assistant_cloud. Leer lassen, dann wird eine vorhandene genommen.
+  tts_language:
+    name: Sprache
+    description: Zum Beispiel de-DE. Leer lassen für den Standard der Sprachausgabe.
+  tts_voice:
+    name: Stimme
+    description: Name der Stimme, zum Beispiel KatjaNeural. Leer lassen für die Standardstimme.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.3
+
+- Spricht beliebige Texte über die Sprachausgabe von Home Assistant, auf Wunsch mit Gong davor
+- Neue Entität „Durchsage“ für Automationen
+- Einmal gesprochene Texte werden zwischengespeichert und starten beim nächsten Mal sofort
+
 ## 2026.12.2
 
 - Neuer Knopf „Diagnose“: liest die Ton-Einstellungen der Kamera und probiert mehrere Arten, den Sprechkanal zu öffnen. Das Ergebnis steht im Protokoll.

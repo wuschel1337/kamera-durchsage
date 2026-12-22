@@ -15,6 +15,7 @@ from pathlib import Path
 import paho.mqtt.client as mqtt
 
 import speaker
+import voice
 
 LOG = logging.getLogger("durchsage")
 
@@ -45,6 +46,15 @@ def discovery() -> dict[str, dict]:
             "command_topic": COMMAND,
             "payload_press": "gong",
         },
+        f"homeassistant/notify/{BASE}/text/config": {
+            **common,
+            "name": "Durchsage",
+            "unique_id": f"{BASE}_text",
+            "default_entity_id": f"notify.{BASE}_durchsage",
+            "icon": "mdi:bullhorn",
+            "command_topic": COMMAND,
+            "command_template": '{"text": {{ value | to_json }}}',
+        },
         f"homeassistant/button/{BASE}/diagnose/config": {
             **common,
             "name": "Diagnose",
@@ -67,6 +77,24 @@ def discovery() -> dict[str, dict]:
     }
 
 
+def parse(payload: str) -> dict | None:
+    """Befehl lesen: „gong“, „diagnose“ oder JSON mit „text“. Alles andere ergibt None."""
+    if payload in ("gong", "diagnose"):
+        return {"job": payload}
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str) or not data["text"].strip():
+        return None
+    job = {"job": "text", "text": " ".join(data["text"].split())[:voice.MAX_TEXT],
+           "gong": data.get("gong") is True}
+    for name in ("voice", "language", "engine"):
+        if isinstance(data.get(name), str):
+            job[name] = data[name].strip()
+    return job
+
+
 class Announcer:
     """Spielt ab und meldet das Ergebnis. Läuft immer nur einmal gleichzeitig."""
 
@@ -77,6 +105,8 @@ class Announcer:
         self.code = (options.get("code") or "").strip()
         self.port = int(options.get("port") or 8000)
         self.clip = clip
+        self.speech = {name: (options.get(f"tts_{name}") or "").strip()
+                       for name in ("engine", "language", "voice")}
         self.report = report
         self.clock = clock
         self.blocked_until = 0.0
@@ -92,7 +122,7 @@ class Announcer:
         else:
             self.report("Bereit", {})
 
-    def run(self, job: str) -> None:
+    def run(self, job: dict) -> None:
         if self.missing:
             self.report_idle()
             return
@@ -101,10 +131,12 @@ class Announcer:
             LOG.warning("Nach dem Fehler noch %d s Pause", wait)
             self.report("Pause nach Fehler", {"sekunden": int(wait) + 1})
             return
-        if job == "diagnose":
+        if job["job"] == "diagnose":
             self.diagnose()
+        elif job["job"] == "text":
+            self.say(job)
         else:
-            self.announce()
+            self.announce(self.clip)
 
     def hide_code(self, text: str) -> str:
         return text.replace(self.code, "***")
@@ -124,20 +156,32 @@ class Announcer:
         LOG.info("Diagnose fertig, funktioniert: %s", found or "keine Variante")
         self.report("Diagnose fertig", {"funktioniert": found or "keine Variante"})
 
-    def announce(self) -> None:
-        self.report("Spielt ab", {})
+    def say(self, job: dict) -> None:
+        self.report("Bereitet vor", {"text": job["text"]})
+        try:
+            clip = voice.clip(job["text"], **{k: job.get(k) or v for k, v in self.speech.items()})
+        except Exception as error:  # die Kamera war noch nicht beteiligt, also keine Pause
+            text = self.hide_code(f"{type(error).__name__}: {error}")
+            LOG.error("Text nicht gesprochen: %s", text)
+            self.report("Fehler", {"fehler": text, "text": job["text"]})
+            return
+        self.announce(self.clip + clip if job["gong"] else clip, {"text": job["text"]})
+
+    def announce(self, clip: bytes, info: dict | None = None) -> None:
+        info = info or {}
+        self.report("Spielt ab", info)
         started = time.monotonic()
         try:
-            volume = speaker.play(self.host, self.serial, self.code, self.clip, self.port)
+            volume = speaker.play(self.host, self.serial, self.code, clip, self.port)
         except Exception as error:
             self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
             text = self.hide_code(f"{type(error).__name__}: {error}")
             LOG.error("Abspielen fehlgeschlagen: %s", text)
-            self.report("Fehler", {"fehler": text})
+            self.report("Fehler", {"fehler": text, **info})
             return
         seconds = round(time.monotonic() - started, 1)
         LOG.info("Abgespielt in %s s, Lautstärke der Kamera: %s", seconds, volume)
-        self.report("Abgespielt", {"dauer_s": seconds, "lautstaerke": volume})
+        self.report("Abgespielt", {"dauer_s": seconds, "lautstaerke": volume, **info})
 
 
 def mqtt_service() -> dict:
@@ -156,7 +200,7 @@ def main() -> None:
     clip = (Path(__file__).parent / "gong.aac").read_bytes()
     service = mqtt_service()
 
-    jobs: queue.SimpleQueue[str] = queue.SimpleQueue()
+    jobs: queue.SimpleQueue[dict] = queue.SimpleQueue()
     busy = threading.Event()
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 
@@ -178,8 +222,8 @@ def main() -> None:
         LOG.info("Mit MQTT verbunden")
 
     def on_message(_client, _userdata, message) -> None:
-        job = message.payload.decode("utf-8", "replace")
-        if message.retain or job not in ("gong", "diagnose"):
+        job = parse(message.payload.decode("utf-8", "replace"))
+        if message.retain or job is None:
             return  # gespeicherte Befehle nie nachholen, z. B. nach einem Neustart
         if busy.is_set():
             LOG.info("Es läuft schon eine Durchsage, Druck ignoriert")

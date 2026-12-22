@@ -1,3 +1,6 @@
+import io
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,6 +11,7 @@ sys.path.insert(0, str(APP))
 
 import main  # noqa: E402
 import speaker  # noqa: E402
+import voice  # noqa: E402
 from pyezvizapi.streaming.local.hcnetsdk.talk import HcNetSdkTalkSession  # noqa: E402
 
 CLIP = (APP / "gong.aac").read_bytes()
@@ -25,14 +29,14 @@ def announcer(log, options=OPTIONS, clock=lambda: 0.0):
 
 def test_missing_setup_never_contacts_camera(log, monkeypatch):
     monkeypatch.setattr(speaker, "play", lambda *a: pytest.fail("Kamera angesprochen"))
-    announcer(log, {"host": "192.0.2.10"}).run("gong")
+    announcer(log, {"host": "192.0.2.10"}).run({"job": "gong"})
     assert log == [("Einrichtung fehlt", {"fehlt": "Seriennummer, Prüfcode"})]
 
 
 def test_success(log, monkeypatch):
     seen = []
     monkeypatch.setattr(speaker, "play", lambda *a: seen.append(a) or 80)
-    announcer(log).run("gong")
+    announcer(log).run({"job": "gong"})
     assert seen == [("192.0.2.10", "AB1234567", "GEHEIM", CLIP, 8000)]
     assert [s for s, _ in log] == ["Spielt ab", "Abgespielt"]
     assert log[-1][1]["lautstaerke"] == 80
@@ -48,13 +52,13 @@ def test_error_hides_code_and_pauses(log, monkeypatch):
     now = [0.0]
     monkeypatch.setattr(speaker, "play", refuse)
     a = announcer(log, clock=lambda: now[0])
-    a.run("gong")
+    a.run({"job": "gong"})
     assert log[-1] == ("Fehler", {"fehler": "RuntimeError: refused ***"})
     now[0] = 30
-    a.run("gong")
+    a.run({"job": "gong"})
     assert log[-1][0] == "Pause nach Fehler" and len(calls) == 1
     now[0] = 61
-    a.run("gong")
+    a.run({"job": "gong"})
     assert len(calls) == 2
 
 
@@ -98,3 +102,57 @@ def test_start_request_is_replaced(monkeypatch):
     talk._command(None, None, make(speaker.START_TALK, body_tail=b""), "", 0, "start")
     talk._command(None, None, make(0x110044, body_tail=b"q"), "", 0, "query")
     assert [r.body_tail for r in seen] == [b"1234", b"q"]
+
+
+def test_parse():
+    assert main.parse("gong") == {"job": "gong"}
+    for bad in ("", "x", "[]", "1", '{"text": " "}', '{"text": 5}'):
+        assert main.parse(bad) is None
+    assert main.parse('{"text": " Hallo\\n Test ", "voice": "A", "gong": true}') == {
+        "job": "text", "text": "Hallo Test", "gong": True, "voice": "A"}
+    assert len(main.parse(json.dumps({"text": "a" * 900}))["text"]) == 300
+
+
+def test_text_with_gong_and_voice(log, monkeypatch):
+    asked, sent = [], []
+    monkeypatch.setattr(voice, "clip", lambda text, **kw: asked.append((text, kw)) or b"TON")
+    monkeypatch.setattr(speaker, "play", lambda *a: sent.append(a[3]))
+    a = announcer(log, {**OPTIONS, "tts_voice": "Standard", "tts_language": "de-DE"})
+    a.run({"job": "text", "text": "Hallo", "gong": True, "voice": "B"})
+    a.run({"job": "text", "text": "Hallo", "gong": False})
+    assert asked[0] == ("Hallo", {"engine": "", "language": "de-DE", "voice": "B"})
+    assert asked[1][1]["voice"] == "Standard"
+    assert sent == [CLIP + b"TON", b"TON"]
+
+
+def test_speech_error_does_not_block_camera(log, monkeypatch):
+    def broken(*_, **__):
+        raise RuntimeError("keine Stimme")
+
+    monkeypatch.setattr(voice, "clip", broken)
+    monkeypatch.setattr(speaker, "play", lambda *a: 50)
+    a = announcer(log)
+    a.run({"job": "text", "text": "Hallo", "gong": False})
+    assert log[-1][0] == "Fehler"
+    a.run({"job": "gong"})
+    assert log[-1][0] == "Abgespielt"
+
+
+def test_clip_format_and_cache(monkeypatch, tmp_path):
+    calls = []
+    wav = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=400:duration=2",
+                          "-f", "wav", "pipe:1"], capture_output=True, check=True).stdout
+
+    def fake(path, data=None, timeout=0):
+        calls.append((path, data))
+        return b'{"path": "/api/tts_proxy/x.mp3"}' if path == "/tts_get_url" else wav
+
+    monkeypatch.setattr(voice, "request", fake)
+    monkeypatch.setattr(voice, "CACHE", tmp_path / "cache")
+    first = voice.clip("Hallo", engine="tts.x", voice="A")
+    assert voice.clip("Hallo", engine="tts.x", voice="A") == first
+    assert [c[0] for c in calls] == ["/tts_get_url", "/tts_proxy/x.mp3"]
+    assert calls[0][1] == {"engine_id": "tts.x", "message": "Hallo", "options": {"voice": "A"}}
+    frames = list(speaker.iter_hcnetsdk_talk_aac_frames(io.BytesIO(CLIP + first)))
+    assert b"".join(frames) == CLIP + first
+    assert 2.2 < (len(frames) * 0.064 - 3.4) < 3.0

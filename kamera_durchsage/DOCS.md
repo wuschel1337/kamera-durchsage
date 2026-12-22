@@ -1,6 +1,6 @@
 # Kamera-Durchsage
 
-Spielt einen Gong über den Lautsprecher einer EZVIZ-Kamera ab. Alles läuft im Heimnetz, die EZVIZ-Cloud wird nicht gebraucht.
+Spielt einen Gong oder einen gesprochenen Text über den Lautsprecher einer EZVIZ-Kamera ab. Die Kamera wird im Heimnetz angesprochen, die EZVIZ-Cloud wird nicht gebraucht.
 
 ## Einrichtung
 
@@ -8,7 +8,30 @@ Spielt einen Gong über den Lautsprecher einer EZVIZ-Kamera ab. Alles läuft im 
 2. Seriennummer (SN) und Prüfcode vom Aufkleber der Kamera eintragen. Wurde das Kamera-Passwort geändert, gilt das neue.
 3. Speichern und das Add-on neu starten.
 
-In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong* und *Diagnose* und dem Sensor *Status*.
+In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong* und *Diagnose*, der Entität *Durchsage* und dem Sensor *Status*.
+
+## Text sprechen
+
+Dafür muss in Home Assistant eine Sprachausgabe eingerichtet sein, zum Beispiel Home Assistant Cloud oder Piper. In Automationen:
+
+```yaml
+action: notify.send_message
+target:
+  entity_id: notify.kamera_durchsage_durchsage
+data:
+  message: Bitte einen Moment Geduld.
+```
+
+Mit anderer Stimme oder Gong davor geht es direkt über MQTT:
+
+```yaml
+action: mqtt.publish
+data:
+  topic: kamera_durchsage/command
+  payload: '{"text": "Bitte einen Moment Geduld.", "voice": "KatjaNeural", "language": "de-DE", "gong": true}'
+```
+
+Ein Text darf 300 Zeichen lang sein. Beim ersten Mal dauert es ein paar Sekunden, danach liegt der Ton im Zwischenspeicher.
 
 ## Status
 
@@ -16,14 +39,16 @@ In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Kn�
 |---|---|
 | Einrichtung fehlt | in der Konfiguration fehlt etwas, das Attribut nennt was |
 | Bereit | eingerichtet, noch nichts abgespielt |
-| Spielt ab | Gong läuft gerade |
+| Bereitet vor | der Text wird in Sprache umgewandelt |
+| Spielt ab | Gong oder Text läuft gerade |
 | Abgespielt | die Kamera hat den Ton angenommen |
 | Fehler | hat nicht geklappt, der Grund steht im Attribut und im Protokoll |
 | Pause nach Fehler | nach einem Fehler wartet das Add-on 60 Sekunden |
 
 ## Wenn etwas nicht klappt
 
-- **„start refused“:** Die Anmeldung hat geklappt, aber die Kamera öffnet den Sprechkanal nicht. Den Knopf *Diagnose* drücken und ins Protokoll schauen. Die Diagnose ändert nichts an der Kamera, dabei kann der Gong zu hören sein.
+- **„start refused (status 33)“:** Der Sprechkanal ist belegt oder gesperrt. Häufig hält ihn ein anderes Programm, das den RTSP-Stream der Kamera öffnet. Bei go2rtc oder Frigate hilft `#backchannel=0` am Ende der Stream-Adresse. Auch die EZVIZ-App schließen.
+- **Weiter „start refused“:** Den Knopf *Diagnose* drücken und ins Protokoll schauen. Die Diagnose ändert nichts an der Kamera, dabei kann der Gong zu hören sein.
 - **„Abgespielt“, aber nichts zu hören:** Lautstärke des Kamera-Lautsprechers in der EZVIZ-App hochstellen.
 - **Anmeldung abgelehnt:** Seriennummer und Prüfcode prüfen. Nicht mehrmals hintereinander probieren, sonst sperrt sich die Kamera kurz.
 - **Keine Verbindung:** Die Kamera muss auf Port 8000 erreichbar sein.
