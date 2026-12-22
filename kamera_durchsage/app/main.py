@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
@@ -24,6 +25,8 @@ AVAILABLE = f"{BASE}/available"
 COMMAND = f"{BASE}/command"
 STATUS = f"{BASE}/status"
 DETAILS = f"{BASE}/details"
+TEST = f"{BASE}/selftest"
+TEST_DETAILS = f"{BASE}/selftest/details"
 VOLUME = f"{BASE}/volume"
 VOLUME_SET = f"{BASE}/volume/set"
 VOLUME_FILE = Path("/data/volume")
@@ -92,12 +95,32 @@ def discovery() -> dict[str, dict]:
             "state_topic": STATUS,
             "json_attributes_topic": DETAILS,
         },
+        f"homeassistant/button/{BASE}/selftest/config": {
+            **common,
+            "name": "Selbsttest starten",
+            "unique_id": f"{BASE}_selftest_start",
+            "default_entity_id": f"button.{BASE}_selbsttest_starten",
+            "icon": "mdi:shield-search",
+            "entity_category": "diagnostic",
+            "command_topic": COMMAND,
+            "payload_press": "selbsttest",
+        },
+        f"homeassistant/sensor/{BASE}/selftest/config": {
+            **common,
+            "name": "Selbsttest",
+            "unique_id": f"{BASE}_selftest",
+            "default_entity_id": f"sensor.{BASE}_selbsttest",
+            "icon": "mdi:shield-check",
+            "entity_category": "diagnostic",
+            "state_topic": TEST,
+            "json_attributes_topic": TEST_DETAILS,
+        },
     }
 
 
 def parse(payload: str) -> dict | None:
-    """Befehl lesen: „gong“, „diagnose“ oder JSON mit „text“. Alles andere ergibt None."""
-    if payload in ("gong", "diagnose"):
+    """Befehl lesen: „gong“, „diagnose“, „selbsttest“ oder JSON mit „text“. Alles andere ergibt None."""
+    if payload in ("gong", "diagnose", "selbsttest"):
         return {"job": payload}
     try:
         data = json.loads(payload)
@@ -132,7 +155,8 @@ class Announcer:
     """Spielt ab und meldet das Ergebnis. Läuft immer nur einmal gleichzeitig."""
 
     def __init__(self, options: dict, clip: bytes, report: Callable[[str, dict], None],
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 report_test: Callable[[str, dict], None] = lambda state, details: None) -> None:
         self.host = (options.get("host") or "").strip()
         self.serial = (options.get("serial") or "").strip().upper()
         self.code = (options.get("code") or "").strip()
@@ -141,6 +165,7 @@ class Announcer:
         self.speech = {name: (options.get(f"tts_{name}") or "").strip()
                        for name in ("engine", "language", "voice")}
         self.report = report
+        self.report_test = report_test
         self.clock = clock
         self.blocked_until = 0.0
         self.volume = VOLUME_MAX
@@ -157,6 +182,9 @@ class Announcer:
             self.report("Bereit", {})
 
     def run(self, job: dict) -> None:
+        if job["job"] == "selbsttest":
+            self.selftest()
+            return
         if self.missing:
             self.report_idle()
             return
@@ -189,6 +217,34 @@ class Announcer:
             self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
         LOG.info("Diagnose fertig, funktioniert: %s", found or "keine Variante")
         self.report("Diagnose fertig", {"funktioniert": found or "keine Variante"})
+
+    def selftest(self) -> None:
+        """Der ganze Weg einer Durchsage, nur ohne Ton: Stimme holen, umwandeln, zur Kamera senden.
+
+        Meldet sich nur im eigenen Sensor, der Status der letzten Durchsage bleibt stehen.
+        """
+        if not self.missing and self.blocked_until > self.clock():
+            return  # Kamera hat gerade Pause, das letzte Ergebnis gilt weiter
+        details = {"zeitpunkt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        step = "Einrichtung"
+        try:
+            if self.missing:
+                raise RuntimeError("es fehlt: " + ", ".join(self.missing))
+            step = "Sprachausgabe"
+            speech = voice.to_clip(voice.fetch_speech("Selbsttest", **self.speech))
+            silent = voice.scale(speech, 0)
+            step = "Kamera"
+            speaker.play(self.host, self.serial, self.code, silent, self.port)
+        except Exception as error:
+            if step == "Kamera":
+                self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
+            text = f"{step}: {type(error).__name__}: {error}"
+            text = self.hide_code(text) if self.code else text
+            LOG.error("Selbsttest fehlgeschlagen: %s", text)
+            self.report_test("fehler", {**details, "fehler": text[:250]})
+            return
+        LOG.info("Selbsttest ok")
+        self.report_test("ok", details)
 
     def say(self, job: dict) -> None:
         self.report("Bereitet vor", {"text": job["text"]})
@@ -247,7 +303,11 @@ def main() -> None:
         client.publish(DETAILS, json.dumps(details, ensure_ascii=False), qos=1, retain=True)
         client.publish(STATUS, state, qos=1, retain=True)
 
-    announcer = Announcer(options, clip, report)
+    def report_test(state: str, details: dict) -> None:
+        client.publish(TEST_DETAILS, json.dumps(details, ensure_ascii=False), qos=1, retain=True)
+        client.publish(TEST, state, qos=1, retain=True)
+
+    announcer = Announcer(options, clip, report, report_test=report_test)
     announcer.volume = load_volume(VOLUME_FILE)
 
     def on_connect(_client, _userdata, _flags, reason, _properties) -> None:

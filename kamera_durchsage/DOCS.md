@@ -8,7 +8,7 @@ Spielt einen Gong oder einen gesprochenen Text über den Lautsprecher einer EZVI
 2. Seriennummer (SN) und Prüfcode vom Aufkleber der Kamera eintragen. Wurde das Kamera-Passwort geändert, gilt das neue.
 3. Speichern und das Add-on neu starten.
 
-In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong* und *Diagnose*, der Entität *Durchsage*, dem Regler *Lautstärke* und dem Sensor *Status*.
+In Home Assistant erscheint unter MQTT das Gerät *Kamera-Durchsage* mit den Knöpfen *Gong*, *Diagnose* und *Selbsttest starten*, der Entität *Durchsage*, dem Regler *Lautstärke* und den Sensoren *Status* und *Selbsttest*. Der Selbsttest geht den ganzen Weg einer Durchsage, aber lautlos.
 
 ## Text sprechen
 

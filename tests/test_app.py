@@ -180,3 +180,24 @@ def test_volume(log, monkeypatch, tmp_path):
     monkeypatch.setattr(voice, "scale", lambda *_: (_ for _ in ()).throw(RuntimeError("x")))
     a.run({"job": "gong"})
     assert sent == [quiet, CLIP] and log[-1][0] == "Abgespielt"
+
+
+def test_selftest_is_silent_and_separate(log, monkeypatch):
+    sent, tests = [], []
+    monkeypatch.setattr(voice, "fetch_speech", lambda *a, **k: CLIP)
+    monkeypatch.setattr(speaker, "play", lambda *a: sent.append(a[3]))
+    a = main.Announcer(OPTIONS, CLIP, lambda s, d: log.append(s), lambda: 0.0, lambda s, d: tests.append((s, d)))
+    a.run(main.parse("selbsttest"))
+    assert log == [] and tests[0][0] == "ok" and "zeitpunkt" in tests[0][1]
+    assert level(sent[0]) < -80
+
+    monkeypatch.setattr(speaker, "play", lambda *a: (_ for _ in ()).throw(RuntimeError("zu GEHEIM")))
+    a.run({"job": "selbsttest"})
+    assert tests[1][0] == "fehler" and tests[1][1]["fehler"] == "Kamera: RuntimeError: zu ***"
+    a.run({"job": "selbsttest"})
+    assert len(tests) == 2
+
+    monkeypatch.setattr(voice, "fetch_speech", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("weg")))
+    b = main.Announcer(OPTIONS, CLIP, lambda s, d: None, lambda: 0.0, lambda s, d: tests.append((s, d)))
+    b.run({"job": "selbsttest"})
+    assert tests[2][1]["fehler"].startswith("Sprachausgabe") and b.blocked_until == 0

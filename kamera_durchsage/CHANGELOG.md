@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.5
+
+- Neuer lautloser Selbsttest: prüft Sprachausgabe und Sprechkanal der Kamera, ohne dass etwas zu hören ist. Knopf „Selbsttest starten“, Ergebnis im Sensor „Selbsttest“.
+
 ## 2026.12.4
 
 - Neuer Regler „Lautstärke“ für Gong und Texte. Die Einstellung der Kamera bleibt unverändert.
