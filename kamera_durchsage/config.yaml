@@ -1,0 +1,21 @@
+name: Kamera-Durchsage
+version: "2026.12.1"
+slug: kamera_durchsage
+description: Spielt einen Gong über den Lautsprecher einer EZVIZ-Kamera ab, lokal und ohne Cloud
+url: https://github.com/wuschel1337/kamera-durchsage
+arch:
+  - amd64
+  - aarch64
+init: false
+host_network: true
+services:
+  - mqtt:need
+options:
+  host: ""
+  serial: ""
+  code: ""
+schema:
+  host: str?
+  serial: str?
+  code: password?
+  port: port?

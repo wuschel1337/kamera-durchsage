@@ -1,0 +1,185 @@
+"""Kamera-Durchsage: Knopf und Status per MQTT in Home Assistant."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import queue
+import signal
+import threading
+import time
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+
+import paho.mqtt.client as mqtt
+
+import speaker
+
+LOG = logging.getLogger("durchsage")
+
+BASE = "kamera_durchsage"
+AVAILABLE = f"{BASE}/available"
+COMMAND = f"{BASE}/command"
+STATUS = f"{BASE}/status"
+DETAILS = f"{BASE}/details"
+PAUSE_AFTER_ERROR = 60  # Sekunden, damit falsche Zugangsdaten die Kamera nicht sperren
+
+DEVICE = {
+    "identifiers": [BASE],
+    "name": "Kamera-Durchsage",
+    "manufacturer": "wuschel1337",
+    "model": "Kamera-Durchsage Add-on",
+}
+
+
+def discovery() -> dict[str, dict]:
+    common = {"availability_topic": AVAILABLE, "device": DEVICE}
+    return {
+        f"homeassistant/button/{BASE}/gong/config": {
+            **common,
+            "name": "Gong",
+            "unique_id": f"{BASE}_gong",
+            "default_entity_id": f"button.{BASE}_gong",
+            "icon": "mdi:bell-ring",
+            "command_topic": COMMAND,
+            "payload_press": "gong",
+        },
+        f"homeassistant/sensor/{BASE}/status/config": {
+            **common,
+            "name": "Status",
+            "unique_id": f"{BASE}_status",
+            "default_entity_id": f"sensor.{BASE}_status",
+            "icon": "mdi:bullhorn",
+            "state_topic": STATUS,
+            "json_attributes_topic": DETAILS,
+        },
+    }
+
+
+class Announcer:
+    """Spielt ab und meldet das Ergebnis. Läuft immer nur einmal gleichzeitig."""
+
+    def __init__(self, options: dict, clip: bytes, report: Callable[[str, dict], None],
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.host = (options.get("host") or "").strip()
+        self.serial = (options.get("serial") or "").strip().upper()
+        self.code = (options.get("code") or "").strip()
+        self.port = int(options.get("port") or 8000)
+        self.clip = clip
+        self.report = report
+        self.clock = clock
+        self.blocked_until = 0.0
+
+    @property
+    def missing(self) -> list[str]:
+        fields = {"IP-Adresse": self.host, "Seriennummer": self.serial, "Prüfcode": self.code}
+        return [name for name, value in fields.items() if not value]
+
+    def report_idle(self) -> None:
+        if self.missing:
+            self.report("Einrichtung fehlt", {"fehlt": ", ".join(self.missing)})
+        else:
+            self.report("Bereit", {})
+
+    def announce(self) -> None:
+        if self.missing:
+            self.report_idle()
+            return
+        wait = self.blocked_until - self.clock()
+        if wait > 0:
+            LOG.warning("Nach dem Fehler noch %d s Pause", wait)
+            self.report("Pause nach Fehler", {"sekunden": int(wait) + 1})
+            return
+        self.report("Spielt ab", {})
+        started = time.monotonic()
+        try:
+            volume = speaker.play(self.host, self.serial, self.code, self.clip, self.port)
+        except Exception as error:
+            self.blocked_until = self.clock() + PAUSE_AFTER_ERROR
+            text = f"{type(error).__name__}: {error}".replace(self.code, "***")
+            LOG.error("Abspielen fehlgeschlagen: %s", text)
+            self.report("Fehler", {"fehler": text})
+            return
+        seconds = round(time.monotonic() - started, 1)
+        LOG.info("Abgespielt in %s s, Lautstärke der Kamera: %s", seconds, volume)
+        self.report("Abgespielt", {"dauer_s": seconds, "lautstaerke": volume})
+
+
+def mqtt_service() -> dict:
+    """Zugangsdaten des MQTT-Brokers vom Supervisor holen."""
+    request = urllib.request.Request(
+        "http://supervisor/services/mqtt",
+        headers={"Authorization": f"Bearer {os.environ['SUPERVISOR_TOKEN']}"},
+    )
+    with urllib.request.urlopen(request, timeout=10) as reply:
+        return json.load(reply)["data"]
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    options = json.loads(Path("/data/options.json").read_text(encoding="utf-8"))
+    clip = (Path(__file__).parent / "gong.aac").read_bytes()
+    service = mqtt_service()
+
+    jobs: queue.SimpleQueue[str] = queue.SimpleQueue()
+    busy = threading.Event()
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+
+    def report(state: str, details: dict) -> None:
+        client.publish(DETAILS, json.dumps(details, ensure_ascii=False), qos=1, retain=True)
+        client.publish(STATUS, state, qos=1, retain=True)
+
+    announcer = Announcer(options, clip, report)
+
+    def on_connect(_client, _userdata, _flags, reason, _properties) -> None:
+        if reason.is_failure:
+            LOG.error("MQTT-Anmeldung abgelehnt: %s", reason)
+            return
+        for topic, payload in discovery().items():
+            client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=True)
+        client.subscribe(COMMAND, qos=0)
+        client.publish(AVAILABLE, "online", qos=1, retain=True)
+        announcer.report_idle()
+        LOG.info("Mit MQTT verbunden")
+
+    def on_message(_client, _userdata, message) -> None:
+        if message.retain or message.payload != b"gong":
+            return  # gespeicherte Befehle nie nachholen, z. B. nach einem Neustart
+        if busy.is_set():
+            LOG.info("Es läuft schon eine Durchsage, Druck ignoriert")
+            return
+        busy.set()
+        jobs.put("gong")
+
+    def stop(*_args) -> None:
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    client.on_connect = on_connect
+    client.on_message = on_message
+    if service.get("username"):
+        client.username_pw_set(service["username"], service.get("password"))
+    if service.get("ssl"):
+        client.tls_set()
+    client.will_set(AVAILABLE, "offline", qos=1, retain=True)
+    client.connect_async(service["host"], int(service["port"]), keepalive=60)
+    client.loop_start()
+    if announcer.missing:
+        LOG.warning("Noch nicht eingerichtet, es fehlt: %s", ", ".join(announcer.missing))
+    try:
+        while True:
+            jobs.get()
+            try:
+                announcer.announce()
+            finally:
+                busy.clear()
+    finally:
+        client.publish(AVAILABLE, "offline", qos=1, retain=True).wait_for_publish(3)
+        client.disconnect()
+        client.loop_stop()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,13 @@
+configuration:
+  host:
+    name: IP-Adresse der Kamera
+    description: Adresse der Kamera im Heimnetz. Am besten im Router fest vergeben.
+  serial:
+    name: Seriennummer
+    description: Steht als SN auf dem Aufkleber der Kamera, 9 Zeichen.
+  code:
+    name: Prüfcode
+    description: Meist 6 Großbuchstaben auf dem Aufkleber. Wurde das Kamera-Passwort geändert, gilt das neue.
+  port:
+    name: Port
+    description: Leer lassen, Standard ist 8000.
