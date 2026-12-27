@@ -34,7 +34,7 @@ VOLUME_FILE = Path("/data/volume")
 VOLUME_MIN, VOLUME_MAX = 10, 100
 PREVIEW = f"{BASE}/preview"
 PREVIEW_DIR = Path("/media/kamera_durchsage")
-INTROS = {"gong": "gong.aac", "weihnachten": "weihnachten.aac"}
+INTROS = {"gong": "gong.aac", "weihnachten": "weihnachten.aac", "ostern": "ostern.aac"}
 PAUSE_AFTER_ERROR = 60  # Sekunden, damit falsche Zugangsdaten die Kamera nicht sperren
 
 DEVICE = {

@@ -37,7 +37,7 @@ Weitere Angaben für MQTT, alle freiwillig:
 |---|---|
 | `engine` | andere Sprachausgabe, zum Beispiel `tts.google_ai_tts` |
 | `style` | Tonfall in Worten, zum Beispiel „Sprich fröhlich:“. Klappt nur mit Stimmen, die Anweisungen verstehen. Andere lesen sie mit vor. |
-| `intro` | `gong` oder `weihnachten` (Glöckchen) vor dem Text |
+| `intro` | `gong`, `weihnachten` (Glöckchen) oder `ostern` (Geraschel) vor dem Text |
 | `fallback` | Ersatzstimme mit `engine`, `voice` und `language`, falls die erste nicht antwortet |
 | `preview` | Name einer Vorschau. Statt zu sprechen, liegt die Durchsage danach als MP3 unter `/media/kamera_durchsage/`. |
 

@@ -227,3 +227,11 @@ def test_style_intro_fallback_and_preview(log, monkeypatch, tmp_path):
     assert "preview" not in main.parse('{"text": "x", "preview": "../boese"}')
     bells = (APP / "weihnachten.aac").read_bytes()
     assert b"".join(speaker.iter_hcnetsdk_talk_aac_frames(io.BytesIO(bells + CLIP))) == bells + CLIP
+
+
+@pytest.mark.parametrize("name", main.INTROS)
+def test_every_intro_plays(name):
+    clip = (APP / main.INTROS[name]).read_bytes()
+    assert main.parse(json.dumps({"text": "x", "intro": name}))["intro"] == name
+    assert 1 < speaker.seconds(clip) < 5
+    assert b"".join(speaker.iter_hcnetsdk_talk_aac_frames(io.BytesIO(clip + CLIP))) == clip + CLIP

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.8
+
+- Neuer Vorspann `ostern`: kurzes Geraschel vor dem Text
+
 ## 2026.12.7
 
 - Die Vorschau meldet die Länge der Durchsage. Daran sieht man, ob eine Stimme den Tonfall (`style`) versehentlich mit vorliest.
